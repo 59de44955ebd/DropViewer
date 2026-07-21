@@ -1,0 +1,20 @@
+#include "windows.h"
+#include "resources.h"
+
+1 MENU
+BEGIN
+  POPUP "&File"
+  BEGIN
+    MENUITEM "&Save Data...\tCtrl+S",IDM_SAVE,GRAYED
+    MENUITEM SEPARATOR
+    MENUITEM "E&xit\tCtrl+Q",IDM_EXIT
+  END
+  POPUP "&Edit"
+  BEGIN
+    MENUITEM "&Paste\tCtrl+V", IDM_PASTE
+  END
+  POPUP "&Help"
+  BEGIN
+    MENUITEM "&About...\tF1", IDM_ABOUT
+  END
+END

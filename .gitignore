@@ -1,0 +1,8 @@
+stuff/
+releases/
+build/
+dist/
+*.spec
+_backup.rar
+/DropViewer.exe
+/DropViewer.ini
