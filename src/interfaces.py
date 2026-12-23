@@ -1,7 +1,7 @@
 from ctypes import *
 from ctypes.wintypes import *
 
-from winapp.comtypes import *
+from comtypes_min import *
 
 # Not implemented because not needed
 DVTARGETDEVICE = LPVOID

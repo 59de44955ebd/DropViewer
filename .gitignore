@@ -1,8 +1,7 @@
-stuff/
-releases/
-build/
-dist/
-*.spec
+/stuff/
+/releases/
+/build/
+/dist/
+/*.spec
+/test_files/
 _backup.rar
-/DropViewer.exe
-/DropViewer.ini

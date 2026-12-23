@@ -3,31 +3,21 @@ import os
 import sys
 import traceback
 
-APP_NAME = 'DropViewer'
-APP_VERSION = 1
-APP_DIR = os.path.dirname(__file__)
-IS_FROZEN = getattr(sys, 'frozen', False)
-
-if not IS_FROZEN:
-    # Force local import
-    sys.path.append(APP_DIR)
-
-from winapp.const import *
-from winapp.controls.edit import *
-from winapp.controls.listbox import *
-from winapp.controls.statusbar import *
+from winapp.mainwin_themed import *
+from winapp.controls_themed.edit import *
+from winapp.controls_themed.listbox import *
+from winapp.controls_themed.statusbar import *
 from winapp.dialogs import *
 from winapp.dlls import *
-from winapp.image_structs import *
-from winapp.mainwin import *
+from winapp.image import *
 
 from interfaces import *
-from resources import *
+from resources_h import *
 
-if IS_FROZEN:
+if getattr(sys, 'frozen', False):
     HMOD_RESOURCES = kernel32.GetModuleHandleW(None)
 else:
-    HMOD_RESOURCES = kernel32.LoadLibraryW(os.path.join(APP_DIR, '..', 'resources.dll'))
+    HMOD_RESOURCES = kernel32.LoadLibraryW(os.path.join(os.path.dirname(__file__), 'resources.dll'))
 
 # CONFIG
 BLOCK_WIDTH = 16
@@ -90,7 +80,8 @@ class App(MainWin, COMObject):
         }
 
         super().__init__(
-            window_title = f"{APP_NAME} - Drop anything into the window (or hit Ctrl+V to show the clipboard contents)",
+            window_text = f"{VER_PRODUCTNAME} - Drop anything into the window (or hit Ctrl+V to show the clipboard contents)",
+            width = 800, height = 600,
             h_accel = user32.LoadAcceleratorsW(HMOD_RESOURCES, MAKEINTRESOURCEW(1)),
             h_icon = user32.LoadIconW(HMOD_RESOURCES, MAKEINTRESOURCEW(1)),
             h_menu = user32.LoadMenuW(HMOD_RESOURCES, MAKEINTRESOURCEW(1)),
@@ -100,29 +91,36 @@ class App(MainWin, COMObject):
             self,
             left = 5,
             width = 200,
-            style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_SORT,
+            style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY | LBS_HASSTRINGS | LBS_SORT | LBS_OWNERDRAWFIXED
         )
 
         self.listbox.set_font('Segoe UI Semibold', 9)
         self.listbox.hide_focus_rects()
 
         ########################################
-        #
+        # ListBox with additional disabled state (gray text)
         ########################################
         def _on_WM_DRAWITEM(hwnd, wparam, lparam):
             di = cast(lparam, POINTER(DRAWITEMSTRUCT)).contents
             if di.itemID < 0:
                 return TRUE
-            user32.FillRect(di.hDC, byref(di.rcItem), HIGHLIGHT_BRUSH if di.itemState & ODS_SELECTED else COLOR_WINDOW + 1)
-            gdi32.SetTextColor(di.hDC, 0x000000)
             buf = create_unicode_buffer(MAX_PATH)
             user32.SendMessageW(self.listbox.hwnd, LB_GETTEXT, di.itemID, buf)
+            if not buf.value:
+                return
+
             format_name = buf.value
-            gdi32.SetBkMode(di.hDC, TRANSPARENT)
-            if self.formats[format_name] is None:
-                gdi32.SetTextColor(di.hDC, 0x808080)
+            if di.itemState & ODS_SELECTED:
+                user32.FillRect(di.hDC, byref(di.rcItem), HIGHLIGHT_BRUSH)
+                gdi32.SetTextColor(di.hDC, 0xffffff)
             else:
-                gdi32.SetTextColor(di.hDC, 0xffffff if di.itemState & ODS_SELECTED else 0x000000)
+                user32.FillRect(di.hDC, byref(di.rcItem), DARK_BG_BRUSH if self.is_dark else COLOR_WINDOW + 1)
+                if self.formats[format_name] is None:
+                    gdi32.SetTextColor(di.hDC, 0x909090)
+                else:
+                    gdi32.SetTextColor(di.hDC, DARK_TEXT_COLOR if self.is_dark else 0x000000)
+
+            gdi32.SetBkMode(di.hDC, TRANSPARENT)
             user32.DrawTextW(di.hDC, format_name, len(format_name), byref(di.rcItem), DT_SINGLELINE)
             return TRUE
 
@@ -131,7 +129,7 @@ class App(MainWin, COMObject):
         self.edit_hex = Edit(
             self,
             left = 205,
-            style = WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_READONLY, # | WS_BORDER,
+            style = WS_CHILD | WS_VISIBLE | WS_HSCROLL | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_READONLY, #, # | WS_BORDER,
         )
 
         self.edit_hex.set_font('Consolas', 10)
@@ -184,6 +182,8 @@ class App(MainWin, COMObject):
 
         self.register_message_callback(WM_COMMAND, _on_WM_COMMAND)
 
+        if reg_should_use_dark_mode():
+            self.apply_theme(True)
         self.show()
 
         # Register as drop target
@@ -193,13 +193,13 @@ class App(MainWin, COMObject):
     ########################################
     #
     ########################################
-    def IDropTarget_DragEnter(self, data_object, keyState, pt, effect):
+    def IDropTarget_DragEnter(self, data_object, key_state, pt, effect):
         return DROPEFFECT_COPY
 
     ########################################
     #
     ########################################
-    def IDropTarget_DragOver(self, keyState, pt, effect):
+    def IDropTarget_DragOver(self, key_state, pt, effect):
         return DROPEFFECT_COPY
 
     ########################################
@@ -211,7 +211,7 @@ class App(MainWin, COMObject):
     ########################################
     #
     ########################################
-    def IDropTarget_Drop(self, data_object, keyState, pt, effect):
+    def IDropTarget_Drop(self, data_object, key_state, pt, effect):
         self.reset_ui()
         user32.SendMessageW(self.listbox.hwnd, WM_SETREDRAW, FALSE, 0)
         self.handle_data_object(data_object)
@@ -258,6 +258,7 @@ class App(MainWin, COMObject):
                     print(f"Format '{format_name}' has unsupported data type TYMED_FILE")
 
                 elif stgmedium.tymed == TYMED_ISTREAM:
+                    # We read the full stream and display its data.
                     istream = cast(stgmedium.hGlobal, POINTER(IStream))
                     data_size = istream.Stat(0).cbSize
                     if data_size > MAX_DATA_SIZE_MB * 1048576:
@@ -273,7 +274,7 @@ class App(MainWin, COMObject):
                     print(f"Format '{format_name}' has unsupported data type TYMED_ISTORAGE")
 
                 elif stgmedium.tymed == TYMED_GDI:
-                    # We display the HBITMAP as BMP file.
+                    # We display the HBITMAP as BMP data (which can be saved as .bmp file)
                     # The following code assumes that HBITMAP in the clipboard is either 1 or 32 BPP, but never 4, 8, or 16.
                     h_bitmap = cast(stgmedium.hGlobal, HBITMAP)
 
@@ -310,10 +311,12 @@ class App(MainWin, COMObject):
                     self.formats[format_name] = f.getvalue()
 
                 elif stgmedium.tymed == TYMED_MFPICT:
+                    # GetMetaFileBitsEx() doesn't work, so we only display the METAFILEPICT struct's 24 bytes.
                     mfp = cast(stgmedium.hGlobal, POINTER(METAFILEPICT)).contents
                     self.formats[format_name] = bytes(mfp)
 
                 elif stgmedium.tymed == TYMED_ENHMF:
+                    # We display the actual EMF data (which can be saved as .emf file)
                     data_size = gdi32.GetEnhMetaFileBits(stgmedium.hGlobal, 0, None)
                     if data_size:
                         buf = (BYTE * data_size)() #create_string_buffer(data_size)
@@ -362,12 +365,17 @@ class App(MainWin, COMObject):
     #
     ########################################
     def about(self):
-        show_message_box(self.hwnd, f'{APP_NAME} v{APP_VERSION}\n\nA simple tool for examining Windows drop data.', 'About')
+        show_message_box_themed(
+            self.hwnd,
+            f'{VER_PRODUCTNAME} v{VER_MAJORVERSION}.{VER_MINORVERSION}\n\nA simple tool for examining Windows\ndrop and clipboard data.',
+            'About',
+            is_dark = self.is_dark
+        )
 
     ########################################
     #
     ########################################
-    def save_data (self):
+    def save_data(self):
         idx = user32.SendMessageW(self.listbox.hwnd, LB_GETCURSEL, 0, 0)
         if idx < 0:
             return
@@ -380,7 +388,7 @@ class App(MainWin, COMObject):
         ext = EXTENSIONS[format_name] if format_name in EXTENSIONS else 'dat'
 
         filename = show_save_file_dialog(
-            hwnd = self.hwnd,
+            self.hwnd,
             filter_string = f'{ext.upper()} Files\0*.{ext}\0\0',
             initial_path = f'{format_name}.{ext}'
         )
